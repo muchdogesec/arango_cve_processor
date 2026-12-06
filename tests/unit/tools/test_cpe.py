@@ -561,6 +561,11 @@ def test_title_db__lookup_raises_value_error_if_not_found(fake_tmp_zip_path):
 def test_refresh_from_api(fake_tmp_zip_path):
     db = SwidTitleDB(fake_tmp_zip_path)
     db.lastModified, _, _ = (datetime.now(UTC) - timedelta(days=1)).isoformat().rpartition('+')
-    retval = db.refresh_from_api()
-    assert isinstance(retval, int)
-    assert retval > 0
+    page = {"products": [{"cpe": {
+        "cpeNameId": "example-swid",
+        "titles": [{"title": "Example CPE", "lang": "en"}],
+        "lastModified": "2026-01-01T00:00:00.000",
+    }}]}
+    with patch("arango_cve_processor.tools.cpe_db.fetch_nvd_api", return_value=[page]):
+        assert db.refresh_from_api() == 1
+    assert db._lookup("example-swid")["title"] == "Example CPE"
