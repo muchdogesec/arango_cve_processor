@@ -86,6 +86,7 @@ def test_upload_vertex_objects(processor):
 
 def test_upload_edge_objects(processor):
     manager = STIXRelationManager(processor)
+    manager.UPLOAD_CHUNK_SIZE = 1
     input_edges = [
         {
             "source_ref": "src1",
@@ -116,8 +117,19 @@ def test_upload_edge_objects(processor):
         type(processor),
         "insert_several_objects_chunked",
         side_effect=processor.insert_several_objects_chunked,
-    ) as mock_insert:
+    ) as mock_insert, patch.object(
+        type(processor),
+        "update_is_latest_several_chunked",
+        wraps=processor.update_is_latest_several_chunked,
+    ) as mock_update_versions:
         manager.upload_edge_data(input_edges)
+
+    mock_update_versions.assert_called_once_with(
+        ["relationship-1", "relationship-2"],
+        manager.edge_collection,
+        manager.edge_collection,
+        chunk_size=1,
+    )
 
     manager.get_edge_ids.assert_called_once_with(
         ["tgt1", "tgt2", "src2"], "nvd_cve_vertex_collection"

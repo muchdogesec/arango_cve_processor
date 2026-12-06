@@ -142,7 +142,10 @@ class STIXRelationManager:
             objects, self.edge_collection
         )
         self.arango.update_is_latest_several_chunked(
-            inserted_ids, self.edge_collection, self.edge_collection
+            inserted_ids,
+            self.edge_collection,
+            self.edge_collection,
+            chunk_size=self.UPLOAD_CHUNK_SIZE,
         )
         if not self.ignore_embedded_relationships:
             self.create_embedded_relationships(
@@ -192,7 +195,10 @@ class STIXRelationManager:
             embedded_relationships, self.edge_collection
         )
         self.arango.update_is_latest_several_chunked(
-            inserted_ids, self.edge_collection, self.edge_collection
+            inserted_ids,
+            self.edge_collection,
+            self.edge_collection,
+            chunk_size=self.UPLOAD_CHUNK_SIZE,
         )
         return embedded_relationships
 
