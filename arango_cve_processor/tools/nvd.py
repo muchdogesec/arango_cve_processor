@@ -9,7 +9,12 @@ RATE_LIMIT_WINDOW = 30
 RATE_LIMIT_MAX_SLEEP = 10*60 #10 minutes
 
 
-def fetch_nvd_api(url, query: dict, api_key=None):
+class NVDPaginationStalled(ValueError):
+    """NVD advertised remaining records but returned a zero-sized page."""
+
+
+def fetch_nvd_api(url, query: dict, api_key=None, *, max_attempts=None):
+    attempts = 0
     total_results = math.inf
     start_index = 0
     query.update(startIndex=0)
@@ -30,14 +35,17 @@ def fetch_nvd_api(url, query: dict, api_key=None):
 
         try:
             logging.info(f"Query => {query}")
-            response = session.get(url, params=query)
+            attempts += 1
+            response = session.get(url, params=query, timeout=(10, 60))
             logging.info(f"URL => {response.url}")
             logging.info(f"Status Code => {response.status_code} [{response.reason}]")
             if response.status_code != 200:
                 logging.warning("Got response status code %d.", response.status_code)
                 raise requests.ConnectionError
 
-        except requests.RequestException as ex:
+        except requests.RequestException:
+            if max_attempts is not None and attempts >= max_attempts:
+                raise
             logging.warning(
                 "Got ConnectionError. Backing off for %d seconds.", backoff_time
             )
@@ -45,6 +53,7 @@ def fetch_nvd_api(url, query: dict, api_key=None):
             backoff_time = min(backoff_time * 1.5, RATE_LIMIT_MAX_SLEEP)
             continue
 
+        attempts = 0
         backoff_time = RATE_LIMIT_WINDOW / 2
         content: dict = response.json()
         total_results = content["totalResults"]
@@ -53,7 +62,7 @@ def fetch_nvd_api(url, query: dict, api_key=None):
         # Let callers handle an unresolved match instead of polling it forever.
         page_size = content["resultsPerPage"]
         if page_size <= 0 and start_index < total_results:
-            raise ValueError(
+            raise NVDPaginationStalled(
                 f"NVD pagination stalled at index {start_index} of {total_results}"
                 f" for {query}"
             )

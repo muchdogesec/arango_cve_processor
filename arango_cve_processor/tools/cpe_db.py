@@ -6,11 +6,14 @@ import sqlite3
 import os
 import tempfile
 import logging
+import time
+from collections import OrderedDict
 from pathlib import Path
 
 from pypdl import Pypdl
+from requests import RequestException
 
-from arango_cve_processor.tools.nvd import fetch_nvd_api
+from arango_cve_processor.tools.nvd import NVDPaginationStalled, fetch_nvd_api
 
 logging.basicConfig(
     level=logging.INFO,
@@ -25,6 +28,7 @@ class SwidTitleDB:
     api_base_url = "https://services.nvd.nist.gov/rest/json/cpes/2.0"
 
     def __init__(self, zip_path=""):
+        self._match_misses = OrderedDict()
         self.lastModified = ""
         self.db_path = tempfile.mktemp(prefix="acvep-swid-cpe_", suffix=".sqlite")
         self.conn = None
@@ -109,6 +113,8 @@ class SwidTitleDB:
             cpe = item["cpe"]
             swid = cpe.get("cpeNameId")
             titles = cpe.get("titles", [])
+            if not titles:
+                continue
             title = titles[0].get("title")
             for t in titles:
                 if t.get("lang") == "en":
@@ -157,10 +163,28 @@ class SwidTitleDB:
             raise ValueError(f"SWID {swid} not found in CPE database after API refresh")
         return cpe
     
-    def get_swid_from_api(self, swid):
+    def lookup_match(self, swid):
+        """For a match-feed ID, avoid refreshing the entire date window per miss."""
+        record = self._lookup(swid)
+        if record or self._match_misses.get(swid, 0) > time.monotonic():
+            return record
+        try:
+            record = self.get_swid_from_api(swid, max_attempts=2)
+        except (NVDPaginationStalled, RequestException):
+            record = None
+        if not record:
+            logging.warning("CPE metadata unavailable for match SWID %s", swid)
+            # Retry on a later encounter, even in a long-running worker.
+            self._match_misses[swid] = time.monotonic() + 3600
+            self._match_misses.move_to_end(swid)
+            if len(self._match_misses) > 4096:
+                self._match_misses.popitem(last=False)
+        return record
+
+    def get_swid_from_api(self, swid, *, max_attempts=None):
         params = dict(cpeNameId=swid)
         for data in fetch_nvd_api(
-            self.api_base_url, params
+            self.api_base_url, params, max_attempts=max_attempts
         ):
             self.load_data(data)
         return self._lookup(swid)

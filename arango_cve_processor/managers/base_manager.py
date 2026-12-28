@@ -113,7 +113,11 @@ class STIXRelationManager:
         self.update_objects.clear()
         logging.info("uploading %d vertices", len(objects))
         for obj in objects:
-            obj["_arango_cve_processor_note"] = self.relationship_note
+            obj["_arango_cve_processor_note"] = (
+                "cpematch-pending"
+                if obj.get("type") == "software" and obj.get("x_nvd_match_only") is True
+                else self.relationship_note
+            )
             obj["_record_md5_hash"] = generate_md5(obj)
 
         inserted_ids, existing_objects = self.arango.insert_several_objects_chunked(

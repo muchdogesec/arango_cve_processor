@@ -16,10 +16,14 @@ def parse_cpematch_date(d):
 
 def parse_objects_for_criteria(match_data: dict):
     criteria_id: str = match_data["matchCriteriaId"]
-    cpes = []
-    for cpe in match_data.get("matches", []):
-        cpes.append((cpe["cpeName"], cpe["cpeNameId"]))
-    softwares = parse_softwares(cpes)
+    softwares = []
+    for match in match_data.get("matches", []):
+        name, swid = match["cpeName"], match["cpeNameId"]
+        metadata = SwidTitleDB.get_db().lookup_match(swid)
+        if metadata:
+            softwares.append(_dictionary_software(name, swid, metadata))
+        elif match_data["status"] == "Active":
+            softwares.append(_match_only_software(name, swid))
     more_refs = [
         dict(source_name=k, external_id=v)
         for k, v in match_data.items()
@@ -63,10 +67,11 @@ def generate_grouping_id(criteria_id):
 
 
 def parse_deprecations(softwares, add_arango_props=True):
-    name_db = SwidTitleDB.get_db()
     objects = []
     for source in softwares:
-        cpe = name_db.lookup(source.swid)
+        if source.get("x_nvd_match_only"):
+            continue
+        cpe = SwidTitleDB.get_db().lookup(source.swid)
         for deprecated in cpe["deprecates"]:
             target = parse_software(deprecated["cpeName"], deprecated["cpeNameId"])
             objects.append(
@@ -177,10 +182,30 @@ def make_software_id(cpename, swid):
     )
 
 
+def _match_only_software(cpename, swid):
+    # Only an active NVD match establishes the CPE name and ID. Dictionary
+    # titles, timestamps and deprecation state are unknown until enrichment.
+    parts = cpe_name_as_dict(cpename)
+    return Software(
+        id=make_software_id(cpename, swid),
+        name=cpename,
+        cpe=cpename,
+        swid=swid,
+        vendor=parts["vendor"],
+        version=parts["version"],
+        x_cpe_struct=parts,
+        x_nvd_match_only=True,
+        object_marking_refs=config.OBJECT_MARKING_REFS,
+        allow_custom=True,
+    )
+
+
 def parse_software(cpename, swid):
+    return _dictionary_software(cpename, swid, SwidTitleDB.get_db().lookup(swid))
+
+
+def _dictionary_software(cpename, swid, cpe):
     cpe_struct = cpe_name_as_dict(cpename)
-    name_db = SwidTitleDB.get_db()
-    cpe = name_db.lookup(swid)
     stix_id = make_software_id(cpename, swid)
     created = parse_cpematch_date(cpe["created"])
     modified = parse_cpematch_date(cpe["modified"])
