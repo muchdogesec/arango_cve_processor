@@ -32,7 +32,6 @@ def fetch_nvd_api(url, query: dict, api_key=None):
             logging.info(f"Query => {query}")
             response = session.get(url, params=query)
             logging.info(f"URL => {response.url}")
-            logging.info(f"HEADERS => {response.request.headers}")
             logging.info(f"Status Code => {response.status_code} [{response.reason}]")
             if response.status_code != 200:
                 logging.warning("Got response status code %d.", response.status_code)
@@ -50,9 +49,17 @@ def fetch_nvd_api(url, query: dict, api_key=None):
         content: dict = response.json()
         total_results = content["totalResults"]
         logging.info(f"Total Results {total_results}")
+        # NVD can report one matching CPE but return an empty products page.
+        # Let callers handle an unresolved match instead of polling it forever.
+        page_size = content["resultsPerPage"]
+        if page_size <= 0 and start_index < total_results:
+            raise ValueError(
+                f"NVD pagination stalled at index {start_index} of {total_results}"
+                f" for {query}"
+            )
         t = time.time()
         yield content
         dt = time.time() - t
-        start_index += content["resultsPerPage"]
+        start_index += page_size
         if start_index < total_results:
             time.sleep(max(RATE_LIMIT_WINDOW / requests_per_window - dt, 0))
