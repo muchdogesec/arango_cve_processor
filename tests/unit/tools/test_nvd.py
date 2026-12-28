@@ -94,3 +94,30 @@ def test_fetch_nvd_uses_api_key(api_key, api_key_env, expected, monkeypatch):
         # Simulate a connection error first, then success
         results = list(fetch_nvd_api("", {}, api_key=api_key))
     assert patched_session.headers.get("apiKey") == expected
+
+
+@pytest.mark.parametrize("offset", [0, 1])
+def test_empty_page_with_outstanding_results_fails_without_repeating(offset):
+    stalled = make_mock_response(total_results=offset + 1, results_per_page=0)
+    stalled.json.return_value = {
+        "startIndex": offset,
+        "totalResults": offset + 1,
+        "resultsPerPage": 0,
+        "products": [],
+    }
+    pages = [make_mock_response()] * offset + [stalled]
+    with patch("requests.Session.get", side_effect=pages) as get, patch("time.sleep"):
+        results = fetch_nvd_api("https://mocked.url/api", {"cpeNameId": "missing"})
+        for _ in range(offset):
+            next(results)
+        with pytest.raises(ValueError, match=f"pagination stalled at index {offset}"):
+            next(results)
+        assert get.call_count == offset + 1
+
+
+def test_empty_result_set_finishes_normally():
+    empty = make_mock_response(total_results=0, results_per_page=0)
+    empty.json.return_value["matchStrings"] = []
+    with patch("requests.Session.get", side_effect=[empty]) as get:
+        assert list(fetch_nvd_api("https://mocked.url/api", {})) == [empty.json.return_value]
+        get.assert_called_once()
