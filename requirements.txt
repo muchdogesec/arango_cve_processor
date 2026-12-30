@@ -62,7 +62,7 @@ pyjwt==2.15.0
     # via python-arango
 pypdl==1.5.7
     # via arango_cve_processor (pyproject.toml)
-python-arango==8.3.3 ; python_version >= "3.8"
+python-arango==8.3.4 ; python_version >= "3.8"
     # via
     #   arango-cve-processor
     #   arango_cve_processor (pyproject.toml)
